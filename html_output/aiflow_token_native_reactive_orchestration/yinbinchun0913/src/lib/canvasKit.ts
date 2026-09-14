@@ -67,6 +67,7 @@ export function setupCanvas(canvas: HTMLCanvasElement, w: number, h: number): Ca
   canvas.height = h * dpr;
   canvas.style.width = w + 'px';
   canvas.style.height = h + 'px';
+  canvas.classList.add('is-ready');
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D context unavailable');
   ctx.scale(dpr, dpr);

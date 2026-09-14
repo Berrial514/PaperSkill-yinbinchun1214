@@ -45,22 +45,25 @@ const Ch5Mod2: React.FC<WidgetProps> = ({ chapterId, moduleId }) => {
   const animRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (pulse) {
-      const start = performance.now();
-      const tick = (now: number) => {
-        const elapsed = now - start;
-        const p = elapsed / 800;
-        if (p >= 1) {
-          setPulse(null);
-          setAnimPhase(0);
-          return;
-        }
+    if (!pulse) { setAnimPhase(0); return; }
+    const start = performance.now();
+    let lastUpdate = 0;
+    const tick = (now: number) => {
+      const elapsed = now - start;
+      const p = elapsed / 800;
+      if (p >= 1) {
+        setPulse(null);
+        setAnimPhase(0);
+        return;
+      }
+      if (now - lastUpdate >= 60) {
+        lastUpdate = now;
         setAnimPhase(p);
-        animRef.current = requestAnimationFrame(tick);
-      };
+      }
       animRef.current = requestAnimationFrame(tick);
-      return () => { if (animRef.current) cancelAnimationFrame(animRef.current); };
-    }
+    };
+    animRef.current = requestAnimationFrame(tick);
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current); };
   }, [pulse]);
 
   const inject = () => {
@@ -282,25 +285,34 @@ const Ch9Mod2: React.FC<WidgetProps> = ({ chapterId, moduleId }) => {
   const [mode, setMode] = useState<SideEffectMode>('idempotent');
   const [triggered, setTriggered] = useState(false);
   const [log, setLog] = useState<SeLogEntry[]>([]);
-  const [bufProgress, setBufProgress] = useState(0);
-  const bufRef = useRef<number | null>(null);
+  const [bufStep, setBufStep] = useState(-1);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    if (mode === 'speculative' && !triggered) {
-      const tick = () => {
-        setBufProgress(p => {
-          const np = p + 0.015;
-          return np >= 1 ? 0.15 : np;
-        });
-        bufRef.current = requestAnimationFrame(tick);
-      };
-      bufRef.current = requestAnimationFrame(tick);
-      return () => { if (bufRef.current) cancelAnimationFrame(bufRef.current); };
-    } else if (bufRef.current) {
-      cancelAnimationFrame(bufRef.current);
-      bufRef.current = null;
+    if (mode === 'speculative' && bufStep < 0) {
+      setBufStep(0);
+      let step = 0;
+      intervalRef.current = setInterval(() => {
+        step++;
+        if (step >= 7) {
+          setBufStep(7);
+          if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; }
+        } else {
+          setBufStep(step);
+        }
+      }, 400);
+      return () => { if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; } };
     }
-  }, [mode, triggered]);
+    return () => { if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; } };
+  }, [mode, bufStep]);
+
+  const switchMode = (newMode: SideEffectMode) => {
+    if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; }
+    setMode(newMode);
+    setTriggered(false);
+    setLog([]);
+    setBufStep(newMode === 'speculative' ? -1 : 0);
+  };
 
   const triggerFail = () => {
     setTriggered(true);
@@ -334,6 +346,8 @@ const Ch9Mod2: React.FC<WidgetProps> = ({ chapterId, moduleId }) => {
     }
     setTimeout(() => setTriggered(false), 1500);
   };
+
+  const bufProgress = bufStep < 0 ? 0 : bufStep / 7;
 
   const modeConfig = {
     idempotent: {
@@ -374,13 +388,13 @@ const Ch9Mod2: React.FC<WidgetProps> = ({ chapterId, moduleId }) => {
       viz: (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
           <div style={{ width: '100%', height: '24px', border: `1px solid ${COLORS.purple}`, borderRadius: '3px', background: `${COLORS.purple}11`, position: 'relative', overflow: 'hidden' }}>
-            <div style={{ width: `${bufProgress * 100}%`, height: '100%', background: `${COLORS.purple}66`, transition: 'width 0.05s linear' }} />
+            <div style={{ width: `${bufProgress * 100}%`, height: '100%', background: `${COLORS.purple}66`, transition: 'width 0.4s ease' }} />
             <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: COLORS.purple, fontWeight: 600 }}>
-              缓冲区 {Math.floor(bufProgress * 7)}/7 token
+              缓冲区 {bufStep < 0 ? 0 : bufStep}/7 token
             </div>
           </div>
-          {bufProgress > 0.85 && (
-            <span style={{ fontSize: '11px', color: COLORS.green, fontWeight: 600 }}>✓ 接近满 → 确认提交</span>
+          {bufStep >= 7 && (
+            <span style={{ fontSize: '11px', color: COLORS.green, fontWeight: 600 }}>✓ 确认提交</span>
           )}
         </div>
       ),
@@ -400,7 +414,7 @@ const Ch9Mod2: React.FC<WidgetProps> = ({ chapterId, moduleId }) => {
                 key={key}
                 className={mode === key ? 'active' : ''}
                 style={{ padding: '8px', border: `1px solid ${mode === key ? cfg.color : COLORS.border}`, borderRadius: '4px', background: mode === key ? `${cfg.color}11` : '#fff', color: mode === key ? cfg.color : COLORS.textMain, cursor: 'pointer', fontSize: '12px', textAlign: 'left', fontWeight: mode === key ? 600 : 400 }}
-                onClick={() => { setMode(key); setTriggered(false); setLog([]); }}
+                onClick={() => switchMode(key)}
               >{label}</button>
             ))}
           </div>
